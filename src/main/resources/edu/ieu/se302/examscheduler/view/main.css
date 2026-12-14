@@ -10,6 +10,7 @@
 .menu-item {
     -fx-background-color: transparent;
     -fx-background-radius: 6px;
+    -fx-text-fill: #222222;
     -fx-alignment: center-left;
     -fx-padding: 9px 16px;
 }
