@@ -10,6 +10,7 @@ import edu.ieu.se302.examscheduler.model.Student;
 import edu.ieu.se302.examscheduler.model.TimeSlot;
 
 import java.time.LocalDate;
+import java.time.LocalTime;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -31,6 +32,7 @@ public class ScheduleGenerator {
     private final ExamPeriod period;
     private final List<String> problems = new ArrayList<>(); // courses that could not be scheduled
     private final Map<Student, List<ScheduledExam>> examsOf = new HashMap<>(); // placed exams of each student
+    private final Map<Classroom, List<ScheduledExam>> examsIn = new HashMap<>(); // placed exams in each classroom
 
     public ScheduleGenerator(List<Course> courses, List<Classroom> classrooms, ExamPeriod period) {
         this.courses = courses;
@@ -146,6 +148,7 @@ public class ScheduleGenerator {
     public ExamSchedule generate() {
         problems.clear();
         examsOf.clear();
+        examsIn.clear();
         ExamSchedule schedule = new ExamSchedule();
         List<TimeSlot> slots = period.getTimeSlots();
 
@@ -164,7 +167,7 @@ public class ScheduleGenerator {
                 int bestCost = Integer.MAX_VALUE;
                 for (TimeSlot slot : slots) {
                     // a slot is only valid if the classrooms for the exam can also be found (step 4)
-                    if (!isValidSlot(course, slot) || chooseClassrooms(course, slot, schedule) == null) {
+                    if (!isValidSlot(course, slot) || chooseClassrooms(course, slot) == null) {
                         continue;
                     }
                     int cost = cost(course, slot);
@@ -179,7 +182,7 @@ public class ScheduleGenerator {
                 continue;
             }
             ScheduledExam exam = new ScheduledExam(course, best);
-            List<Classroom> rooms = chooseClassrooms(course, best, schedule);
+            List<Classroom> rooms = chooseClassrooms(course, best);
             if (rooms == null) {
                 problems.add(course.getCode() + " could not be scheduled: there are not enough free classrooms at " + best + ".");
                 continue;
@@ -188,6 +191,9 @@ public class ScheduleGenerator {
             schedule.addExam(exam);
             for (Student student : course.getStudents()) {
                 examsOf.computeIfAbsent(student, k -> new ArrayList<>()).add(exam);
+            }
+            for (Classroom room : rooms) {
+                examsIn.computeIfAbsent(room, k -> new ArrayList<>()).add(exam);
             }
         }
         return schedule;
@@ -225,17 +231,30 @@ public class ScheduleGenerator {
 
     /*
      * Step 4: classrooms that are free in the slot, available and have the needed features.
-     * The smallest room that is large enough is chosen; if no room is large enough,
-     * the largest rooms are taken until all students fit (FR 33). Returns null if they do not fit.
+     * Rooms with features the course does not need (e.g. computer labs) are used only if
+     * the other rooms are not enough (FR 39). Returns null if the students do not fit.
      */
-    private List<Classroom> chooseClassrooms(Course course, TimeSlot slot, ExamSchedule schedule) {
+    private List<Classroom> chooseClassrooms(Course course, TimeSlot slot) {
         List<Classroom> free = new ArrayList<>();
+        List<Classroom> plain = new ArrayList<>();
         for (Classroom room : classrooms) {
-            if (room.isAvailable(slot) && hasFeatures(room, course) && !isUsed(room, slot, schedule)) {
+            if (room.isAvailable(slot) && hasFeatures(room, course) && !isUsed(room, course, slot)) {
                 free.add(room);
+                if (course.getRequiredFeatures().containsAll(room.getFeatures())) {
+                    plain.add(room);
+                }
             }
         }
-        int n = course.getStudentCount();
+        List<Classroom> chosen = fit(plain, course.getStudentCount());
+        return chosen != null ? chosen : fit(free, course.getStudentCount());
+    }
+
+    /*
+     * The smallest room that is large enough is chosen; if no room is large enough,
+     * the largest rooms are taken until all n students fit (FR 33). Returns null if they do not fit.
+     */
+    private List<Classroom> fit(List<Classroom> rooms, int n) {
+        List<Classroom> free = new ArrayList<>(rooms);
 
         Classroom smallest = null;
         for (Classroom room : free) {
@@ -269,16 +288,18 @@ public class ScheduleGenerator {
         return true;
     }
 
-    // A room is used if another exam has it in the same slot
-    private boolean isUsed(Classroom room, TimeSlot slot, ExamSchedule schedule) {
-        for (ScheduledExam other : schedule.getExams()) {
-            if (!other.getTimeSlot().equals(slot)) {
+    // A room is used if another exam in it is less than the changeover time away (FR 35, 36)
+    private boolean isUsed(Classroom room, Course course, TimeSlot slot) {
+        LocalTime start = slot.getStartTime();
+        LocalTime end = start.plusMinutes(course.getExamDuration());
+        int changeover = period.getChangeoverTime();
+        for (ScheduledExam other : examsIn.getOrDefault(room, List.of())) {
+            if (!other.getTimeSlot().getDate().equals(slot.getDate())) {
                 continue;
             }
-            for (ClassroomAllocation allocation : other.getAllocations()) {
-                if (allocation.getClassroom() == room) {
-                    return true;
-                }
+            if (start.isBefore(other.getEndTime().plusMinutes(changeover))
+                    && other.getStartTime().isBefore(end.plusMinutes(changeover))) {
+                return true;
             }
         }
         return false;

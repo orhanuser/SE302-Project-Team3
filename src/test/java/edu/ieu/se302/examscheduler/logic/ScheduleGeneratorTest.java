@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import edu.ieu.se302.examscheduler.model.Classroom;
+import edu.ieu.se302.examscheduler.model.ClassroomAllocation;
 import edu.ieu.se302.examscheduler.model.Course;
 import edu.ieu.se302.examscheduler.model.ExamPeriod;
 import edu.ieu.se302.examscheduler.model.ExamSchedule;
@@ -184,5 +185,77 @@ class ScheduleGeneratorTest {
         LocalDate first = s.getExams().get(0).getTimeSlot().getDate();
         LocalDate second = s.getExams().get(1).getTimeSlot().getDate();
         assertTrue(Math.abs(first.toEpochDay() - second.toEpochDay()) >= 2);
+    }
+
+    // ---- classrooms (step 4) ----
+
+    private Classroom room(String name, int capacity) {
+        return new Classroom(name, capacity);
+    }
+
+    private ScheduledExam onlyExam(List<Course> courses, List<Classroom> rooms) {
+        return new ScheduleGenerator(courses, rooms, period(1, 3)).generate().getExams().get(0);
+    }
+
+    @Test
+    void smallestLargeEnoughRoomIsChosen() {
+        ScheduledExam e = onlyExam(List.of(course("CourseCode_01", 40)),
+                List.of(room("Classroom_01", 30), room("Classroom_02", 50), room("Classroom_03", 100)));
+        assertEquals(1, e.getAllocations().size());
+        assertEquals("Classroom_02", e.getAllocations().get(0).getClassroom().getName());
+    }
+
+    @Test
+    void largeExamIsSplitAndStudentsAreSeatedById() {
+        ScheduledExam e = onlyExam(List.of(course("CourseCode_01", 55)),
+                List.of(room("Classroom_01", 30), room("Classroom_02", 20), room("Classroom_03", 30)));
+        int seated = 0;
+        for (ClassroomAllocation a : e.getAllocations()) {
+            seated += a.getStudentCount();
+        }
+        assertEquals(2, e.getAllocations().size());
+        assertEquals(55, seated);
+        assertEquals("CourseCode_01_0", e.getAllocations().get(0).getStudents().get(0).getId());
+    }
+
+    @Test
+    void computerLabIsNotUsedWhenAPlainRoomFits() {
+        Classroom lab = room("Classroom_01", 40);
+        lab.addFeature("computers");
+        ScheduledExam e = onlyExam(List.of(course("CourseCode_01", 30)), List.of(lab, room("Classroom_02", 60)));
+        assertEquals("Classroom_02", e.getAllocations().get(0).getClassroom().getName());
+    }
+
+    @Test
+    void changeoverTimeIsKeptInTheSameRoom() {
+        // slot 1 ends at 11:00 and slot 2 starts at 11:10, so two 120-minute exams cannot use one room in both
+        ExamPeriod p = new ExamPeriod(LocalDate.of(2027, 1, 11), LocalDate.of(2027, 1, 11));
+        p.addDailySlot(LocalTime.of(9, 0), LocalTime.of(11, 0));
+        p.addDailySlot(LocalTime.of(11, 10), LocalTime.of(13, 10));
+        p.addDailySlot(LocalTime.of(14, 0), LocalTime.of(16, 0));
+        List<Course> courses = List.of(new Course("CourseCode_01", 120), new Course("CourseCode_02", 120));
+        courses.get(0).addStudent(new Student("Std_ID_001"));
+        courses.get(1).addStudent(new Student("Std_ID_002"));
+
+        ExamSchedule s = new ScheduleGenerator(courses, List.of(room("Classroom_01", 40)), p).generate();
+        assertEquals(2, s.getExams().size());
+        assertTrue(new ScheduleValidator(p).validate(s).isEmpty());
+    }
+
+    @Test
+    void generatedScheduleKeepsAllHardRules() {
+        ExamPeriod p = period(3, 3);
+        Student shared = new Student("Std_ID_000");
+        List<Course> courses = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
+            Course c = course("CourseCode_0" + i, 25);
+            c.addStudent(shared);
+            courses.add(c);
+        }
+        List<Classroom> rooms = List.of(room("Classroom_01", 20), room("Classroom_02", 30));
+        ScheduleGenerator generator = new ScheduleGenerator(courses, rooms, p);
+        ExamSchedule s = generator.generate();
+        assertEquals(6, s.getExams().size());
+        assertTrue(new ScheduleValidator(p).validate(s).isEmpty());
     }
 }
