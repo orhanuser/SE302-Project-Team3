@@ -28,6 +28,7 @@ public class ScheduleGenerator {
     private final List<Classroom> classrooms;
     private final ExamPeriod period;
     private final List<String> problems = new ArrayList<>(); // courses that could not be scheduled
+    private final Map<Student, List<ScheduledExam>> examsOf = new HashMap<>(); // placed exams of each student
 
     public ScheduleGenerator(List<Course> courses, List<Classroom> classrooms, ExamPeriod period) {
         this.courses = courses;
@@ -142,20 +143,28 @@ public class ScheduleGenerator {
      */
     public ExamSchedule generate() {
         problems.clear();
+        examsOf.clear();
         ExamSchedule schedule = new ExamSchedule();
         List<TimeSlot> slots = period.getTimeSlots();
 
         for (Course course : orderCourses()) {
             TimeSlot best = null;
             if (course.getFixedTimeSlot() != null) {
-                best = course.getFixedTimeSlot(); // FR 9: a fixed exam stays in its slot
+                // FR 9: a fixed exam stays in its slot, but only if the slot keeps the hard rules
+                if (isValidSlot(course, course.getFixedTimeSlot())) {
+                    best = course.getFixedTimeSlot();
+                } else {
+                    problems.add(course.getCode() + " could not be scheduled: its fixed time slot "
+                            + course.getFixedTimeSlot() + " breaks a rule.");
+                    continue;
+                }
             } else {
                 int bestCost = Integer.MAX_VALUE;
                 for (TimeSlot slot : slots) {
-                    if (!isValidSlot(course, slot, schedule)) {
+                    if (!isValidSlot(course, slot)) {
                         continue;
                     }
-                    int cost = cost(course, slot, schedule);
+                    int cost = cost(course, slot);
                     if (cost < bestCost) {
                         best = slot;
                         bestCost = cost;
@@ -166,7 +175,11 @@ public class ScheduleGenerator {
                 problems.add(course.getCode() + " could not be scheduled: there is no valid time slot.");
                 continue;
             }
-            schedule.addExam(new ScheduledExam(course, best));
+            ScheduledExam exam = new ScheduledExam(course, best);
+            schedule.addExam(exam);
+            for (Student student : course.getStudents()) {
+                examsOf.computeIfAbsent(student, k -> new ArrayList<>()).add(exam);
+            }
         }
         return schedule;
     }
@@ -176,13 +189,13 @@ public class ScheduleGenerator {
     }
 
     // Hard rules 1-4 for the students of the course
-    private boolean isValidSlot(Course course, TimeSlot slot, ExamSchedule schedule) {
+    private boolean isValidSlot(Course course, TimeSlot slot) {
         if (slot.getLength() < course.getExamDuration()) {
             return false;
         }
         for (Student student : course.getStudents()) {
             int sameDay = 0;
-            for (ScheduledExam other : schedule.getExamsOf(student)) {
+            for (ScheduledExam other : examsOf.getOrDefault(student, List.of())) {
                 TimeSlot t = other.getTimeSlot();
                 if (t.equals(slot)) {
                     return false;
@@ -201,13 +214,22 @@ public class ScheduleGenerator {
         return true;
     }
 
-    // Soft rule 1: a student who already has an exam on that day makes the slot more costly (FR 41)
-    private int cost(Course course, TimeSlot slot, ExamSchedule schedule) {
+    /*
+     * Soft rules: each student who already has an exam on that day adds 1 (FR 41);
+     * two difficult exams of a student on the same or the next day add 3 (FR 13).
+     */
+    private int cost(Course course, TimeSlot slot) {
+        boolean difficult = course.getDifficultyLevel() == 3;
         int cost = 0;
         for (Student student : course.getStudents()) {
-            for (ScheduledExam other : schedule.getExamsOf(student)) {
-                if (other.getTimeSlot().getDate().equals(slot.getDate())) {
-                    cost++;
+            for (ScheduledExam other : examsOf.getOrDefault(student, List.of())) {
+                LocalDate otherDay = other.getTimeSlot().getDate();
+                if (otherDay.equals(slot.getDate())) {
+                    cost += 1;
+                }
+                long daysApart = Math.abs(otherDay.toEpochDay() - slot.getDate().toEpochDay());
+                if (difficult && other.getCourse().getDifficultyLevel() == 3 && daysApart <= 1) {
+                    cost += 3;
                 }
             }
         }
