@@ -1,8 +1,51 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import javafx.scene.control.Button?>
+<?import javafx.scene.control.CheckBox?>
+<?import javafx.scene.control.DatePicker?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" spacing="10">
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="edu.ieu.se302.examscheduler.controller.ExamPeriodController" spacing="14">
+
     <Label text="Exam period" styleClass="screen-title"/>
+
+    <GridPane hgap="16" vgap="10">
+        <Label text="Start date" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+        <DatePicker fx:id="startDatePicker" promptText="Start date" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+        <Label text="End date" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+        <DatePicker fx:id="endDatePicker" promptText="End date" GridPane.rowIndex="0" GridPane.columnIndex="3"/>
+    </GridPane>
+
+    <CheckBox fx:id="excludeWeekendsBox" text="Exclude weekends"/>
+
+    <Label text="Excluded days (holidays)" styleClass="section-title"/>
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <DatePicker fx:id="excludedDayPicker" promptText="Choose a day"/>
+        <Button text="Add day" onAction="#onAddExcludedDay"/>
+        <Button text="Remove selected" onAction="#onRemoveExcludedDay"/>
+    </HBox>
+    <ListView fx:id="excludedDaysList" prefHeight="90" maxWidth="300"/>
+
+    <Label text="Time slots (every exam day)" styleClass="section-title"/>
+    <HBox spacing="30">
+        <VBox spacing="8">
+            <VBox fx:id="slotsBox" spacing="8"/>
+            <Button text="+ Add slot" onAction="#onAddSlot"/>
+        </VBox>
+        <Label fx:id="summaryLabel" styleClass="hint-text"/>
+    </HBox>
+
+    <Region VBox.vgrow="ALWAYS"/>
+
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Label fx:id="messageLabel"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button text="Save" onAction="#onSave" styleClass="primary-button"/>
+    </HBox>
 </VBox>
