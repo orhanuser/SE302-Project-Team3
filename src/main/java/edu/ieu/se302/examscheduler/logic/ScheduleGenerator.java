@@ -1,6 +1,7 @@
 package edu.ieu.se302.examscheduler.logic;
 
 import edu.ieu.se302.examscheduler.model.Classroom;
+import edu.ieu.se302.examscheduler.model.ClassroomAllocation;
 import edu.ieu.se302.examscheduler.model.Course;
 import edu.ieu.se302.examscheduler.model.ExamPeriod;
 import edu.ieu.se302.examscheduler.model.ExamSchedule;
@@ -10,6 +11,7 @@ import edu.ieu.se302.examscheduler.model.TimeSlot;
 
 import java.time.LocalDate;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
@@ -20,7 +22,7 @@ import java.util.TreeMap;
 /**
  * Creates the exam schedule (FR 7, 8, 28-39, 50-52).
  * Step 1 checks if a schedule is possible, step 2 orders the courses,
- * step 3 places each exam in a time slot.
+ * step 3 places each exam in a time slot, step 4 chooses its classrooms.
  */
 public class ScheduleGenerator {
 
@@ -161,7 +163,8 @@ public class ScheduleGenerator {
             } else {
                 int bestCost = Integer.MAX_VALUE;
                 for (TimeSlot slot : slots) {
-                    if (!isValidSlot(course, slot)) {
+                    // a slot is only valid if the classrooms for the exam can also be found (step 4)
+                    if (!isValidSlot(course, slot) || chooseClassrooms(course, slot, schedule) == null) {
                         continue;
                     }
                     int cost = cost(course, slot);
@@ -176,6 +179,12 @@ public class ScheduleGenerator {
                 continue;
             }
             ScheduledExam exam = new ScheduledExam(course, best);
+            List<Classroom> rooms = chooseClassrooms(course, best, schedule);
+            if (rooms == null) {
+                problems.add(course.getCode() + " could not be scheduled: there are not enough free classrooms at " + best + ".");
+                continue;
+            }
+            seatStudents(exam, rooms);
             schedule.addExam(exam);
             for (Student student : course.getStudents()) {
                 examsOf.computeIfAbsent(student, k -> new ArrayList<>()).add(exam);
@@ -212,6 +221,82 @@ public class ScheduleGenerator {
             }
         }
         return true;
+    }
+
+    /*
+     * Step 4: classrooms that are free in the slot, available and have the needed features.
+     * The smallest room that is large enough is chosen; if no room is large enough,
+     * the largest rooms are taken until all students fit (FR 33). Returns null if they do not fit.
+     */
+    private List<Classroom> chooseClassrooms(Course course, TimeSlot slot, ExamSchedule schedule) {
+        List<Classroom> free = new ArrayList<>();
+        for (Classroom room : classrooms) {
+            if (room.isAvailable(slot) && hasFeatures(room, course) && !isUsed(room, slot, schedule)) {
+                free.add(room);
+            }
+        }
+        int n = course.getStudentCount();
+
+        Classroom smallest = null;
+        for (Classroom room : free) {
+            if (room.getCapacity() >= n && (smallest == null || room.getCapacity() < smallest.getCapacity())) {
+                smallest = room;
+            }
+        }
+        if (smallest != null) {
+            return List.of(smallest);
+        }
+
+        free.sort(Comparator.comparingInt(Classroom::getCapacity).reversed());
+        List<Classroom> chosen = new ArrayList<>();
+        int seats = 0;
+        for (Classroom room : free) {
+            chosen.add(room);
+            seats += room.getCapacity();
+            if (seats >= n) {
+                return chosen;
+            }
+        }
+        return null;
+    }
+
+    private boolean hasFeatures(Classroom room, Course course) {
+        for (String feature : course.getRequiredFeatures()) {
+            if (!room.hasFeature(feature)) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // A room is used if another exam has it in the same slot
+    private boolean isUsed(Classroom room, TimeSlot slot, ExamSchedule schedule) {
+        for (ScheduledExam other : schedule.getExams()) {
+            if (!other.getTimeSlot().equals(slot)) {
+                continue;
+            }
+            for (ClassroomAllocation allocation : other.getAllocations()) {
+                if (allocation.getClassroom() == room) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    // Students are sorted by ID and seated in the chosen rooms in order (FR 34)
+    private void seatStudents(ScheduledExam exam, List<Classroom> rooms) {
+        List<Student> students = new ArrayList<>(exam.getStudents());
+        students.sort(Comparator.comparing(Student::getId));
+        int next = 0;
+        for (Classroom room : rooms) {
+            ClassroomAllocation allocation = new ClassroomAllocation(room);
+            while (next < students.size() && !allocation.isFull()) {
+                allocation.addStudent(students.get(next));
+                next++;
+            }
+            exam.addAllocation(allocation);
+        }
     }
 
     /*
