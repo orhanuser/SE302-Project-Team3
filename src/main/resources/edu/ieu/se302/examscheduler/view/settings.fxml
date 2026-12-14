@@ -1,8 +1,65 @@
 <?xml version="1.0" encoding="UTF-8"?>
 
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Button?>
 <?import javafx.scene.control.Label?>
+<?import javafx.scene.control.TextField?>
+<?import javafx.scene.layout.ColumnConstraints?>
+<?import javafx.scene.layout.GridPane?>
+<?import javafx.scene.layout.HBox?>
+<?import javafx.scene.layout.Region?>
 <?import javafx.scene.layout.VBox?>
 
-<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1" spacing="10">
+<VBox xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+      fx:controller="edu.ieu.se302.examscheduler.controller.SettingsController" spacing="14">
+
     <Label text="Settings" styleClass="screen-title"/>
-</VBox>
+
+    <Label text="Scheduling" styleClass="section-title"/>
+    <GridPane styleClass="file-table" hgap="16" vgap="8">
+        <padding><Insets top="10" right="12" bottom="10" left="12"/></padding>
+        <columnConstraints>
+            <ColumnConstraints minWidth="260"/>
+            <ColumnConstraints minWidth="90"/>
+            <ColumnConstraints minWidth="60"/>
+        </columnConstraints>
+
+        <Label text="Changeover time between two exams in a classroom" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+        <TextField fx:id="changeoverField" prefColumnCount="5" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+        <Label text="min" styleClass="hint-text" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+
+        <Label text="Default exam duration" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+        <TextField fx:id="durationField" prefColumnCount="5" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+        <Label text="min" styleClass="hint-text" GridPane.rowIndex="1" GridPane.columnIndex="2"/>
+    </GridPane>
+
+    <Label text="Invigilators" styleClass="section-title"/>
+    <GridPane styleClass="file-table" hgap="16" vgap="8">
+        <padding><Insets top="10" right="12" bottom="10" left="12"/></padding>
+        <columnConstraints>
+            <ColumnConstraints minWidth="260"/>
+            <ColumnConstraints minWidth="90"/>
+            <ColumnConstraints minWidth="60"/>
+        </columnConstraints>
+
+        <Label text="Students per invigilator" GridPane.rowIndex="0" GridPane.columnIndex="0"/>
+        <TextField fx:id="studentsPerInvigilatorField" prefColumnCount="5" GridPane.rowIndex="0" GridPane.columnIndex="1"/>
+        <Label text="students" styleClass="hint-text" GridPane.rowIndex="0" GridPane.columnIndex="2"/>
+
+        <Label text="Maximum duties per day" GridPane.rowIndex="1" GridPane.columnIndex="0"/>
+        <TextField fx:id="maxDutiesField" prefColumnCount="5" GridPane.rowIndex="1" GridPane.columnIndex="1"/>
+        <Label text="duties" styleClass="hint-text" GridPane.rowIndex="1" GridPane.columnIndex="2"/>
+
+        <Label text="Break between two duties" GridPane.rowIndex="2" GridPane.columnIndex="0"/>
+        <TextField fx:id="breakField" prefColumnCount="5" GridPane.rowIndex="2" GridPane.columnIndex="1"/>
+        <Label text="min" styleClass="hint-text" GridPane.rowIndex="2" GridPane.columnIndex="2"/>
+    </GridPane>
+
+    <HBox spacing="10" alignment="CENTER_LEFT">
+        <Label fx:id="messageLabel"/>
+        <Region HBox.hgrow="ALWAYS"/>
+        <Button text="Reset" onAction="#onReset"/>
+        <Button text="Save" onAction="#onSave" styleClass="primary-button"/>
+    </HBox>
+
+    <Label text="Fixed rules (cannot be changed)" styleClass="section-title"/>
