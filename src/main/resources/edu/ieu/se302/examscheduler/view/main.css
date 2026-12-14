@@ -73,3 +73,55 @@
 .primary-button:disabled {
     -fx-opacity: 0.4;
 }
+
+.warning-text {
+    -fx-text-fill: #e65100;
+    -fx-font-weight: bold;
+}
+
+.status-bar {
+    -fx-background-color: #f6f6f6;
+    -fx-border-color: #e0e0e0;
+    -fx-padding: 8px 12px;
+}
+
+.calendar-scroll {
+    -fx-background-color: transparent;
+    -fx-background: white;
+}
+
+.calendar-grid {
+    -fx-border-color: #d0d0d0;
+    -fx-border-width: 1px 0 0 1px;
+}
+
+.calendar-head {
+    -fx-font-weight: bold;
+    -fx-background-color: #f3f3f3;
+    -fx-border-color: #d0d0d0;
+    -fx-border-width: 0 1px 1px 0;
+    -fx-padding: 6px 10px;
+}
+
+.calendar-cell {
+    -fx-border-color: #d0d0d0;
+    -fx-border-width: 0 1px 1px 0;
+    -fx-padding: 5px;
+    -fx-min-width: 120px;
+    -fx-min-height: 56px;
+}
+
+.calendar-cell.drop-target {
+    -fx-background-color: #e3f2fd;
+}
+
+.exam-box {
+    -fx-background-color: #e8eef6;
+    -fx-background-radius: 4px;
+    -fx-padding: 4px 6px;
+    -fx-cursor: hand;
+}
+
+.exam-box:hover {
+    -fx-background-color: #d3deec;
+}
