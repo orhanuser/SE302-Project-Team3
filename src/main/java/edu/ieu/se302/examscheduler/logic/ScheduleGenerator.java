@@ -3,6 +3,8 @@ package edu.ieu.se302.examscheduler.logic;
 import edu.ieu.se302.examscheduler.model.Classroom;
 import edu.ieu.se302.examscheduler.model.Course;
 import edu.ieu.se302.examscheduler.model.ExamPeriod;
+import edu.ieu.se302.examscheduler.model.ExamSchedule;
+import edu.ieu.se302.examscheduler.model.ScheduledExam;
 import edu.ieu.se302.examscheduler.model.Student;
 import edu.ieu.se302.examscheduler.model.TimeSlot;
 
@@ -17,14 +19,15 @@ import java.util.TreeMap;
 
 /**
  * Creates the exam schedule (FR 7, 8, 28-39, 50-52).
- * Step 1 checks if a schedule is possible, step 2 orders the courses.
- * Placing the exams (generate) is added later.
+ * Step 1 checks if a schedule is possible, step 2 orders the courses,
+ * step 3 places each exam in a time slot.
  */
 public class ScheduleGenerator {
 
     private final List<Course> courses;
     private final List<Classroom> classrooms;
     private final ExamPeriod period;
+    private final List<String> problems = new ArrayList<>(); // courses that could not be scheduled
 
     public ScheduleGenerator(List<Course> courses, List<Classroom> classrooms, ExamPeriod period) {
         this.courses = courses;
@@ -131,6 +134,84 @@ public class ScheduleGenerator {
             }
         }
         return capacity;
+    }
+
+    /**
+     * Step 3: places the courses in the order of step 2, each in the valid slot with the lowest cost.
+     * Courses without a valid slot are left out and listed in getProblems().
+     */
+    public ExamSchedule generate() {
+        problems.clear();
+        ExamSchedule schedule = new ExamSchedule();
+        List<TimeSlot> slots = period.getTimeSlots();
+
+        for (Course course : orderCourses()) {
+            TimeSlot best = null;
+            if (course.getFixedTimeSlot() != null) {
+                best = course.getFixedTimeSlot(); // FR 9: a fixed exam stays in its slot
+            } else {
+                int bestCost = Integer.MAX_VALUE;
+                for (TimeSlot slot : slots) {
+                    if (!isValidSlot(course, slot, schedule)) {
+                        continue;
+                    }
+                    int cost = cost(course, slot, schedule);
+                    if (cost < bestCost) {
+                        best = slot;
+                        bestCost = cost;
+                    }
+                }
+            }
+            if (best == null) {
+                problems.add(course.getCode() + " could not be scheduled: there is no valid time slot.");
+                continue;
+            }
+            schedule.addExam(new ScheduledExam(course, best));
+        }
+        return schedule;
+    }
+
+    public List<String> getProblems() {
+        return problems;
+    }
+
+    // Hard rules 1-4 for the students of the course
+    private boolean isValidSlot(Course course, TimeSlot slot, ExamSchedule schedule) {
+        if (slot.getLength() < course.getExamDuration()) {
+            return false;
+        }
+        for (Student student : course.getStudents()) {
+            int sameDay = 0;
+            for (ScheduledExam other : schedule.getExamsOf(student)) {
+                TimeSlot t = other.getTimeSlot();
+                if (t.equals(slot)) {
+                    return false;
+                }
+                if (t.getDate().equals(slot.getDate())) {
+                    sameDay++;
+                    if (Math.abs(t.getSlotNumber() - slot.getSlotNumber()) == 1) {
+                        return false;
+                    }
+                }
+            }
+            if (sameDay >= 2) {
+                return false;
+            }
+        }
+        return true;
+    }
+
+    // Soft rule 1: a student who already has an exam on that day makes the slot more costly (FR 41)
+    private int cost(Course course, TimeSlot slot, ExamSchedule schedule) {
+        int cost = 0;
+        for (Student student : course.getStudents()) {
+            for (ScheduledExam other : schedule.getExamsOf(student)) {
+                if (other.getTimeSlot().getDate().equals(slot.getDate())) {
+                    cost++;
+                }
+            }
+        }
+        return cost;
     }
 
     /** Two courses conflict if they share at least one student. */
