@@ -318,4 +318,25 @@ class ScheduleGeneratorTest {
             Thread.interrupted(); // clear the flag for the other tests
         }
     }
+
+    @Test
+    void coursesThatAllShareStudentsNeedEnoughExamDays() {
+        // every two of the four courses share one student, but no student has more than two exams
+        List<Course> courses = new ArrayList<>();
+        for (int i = 1; i <= 4; i++) {
+            courses.add(new Course("CourseCode_0" + i, 90));
+        }
+        for (int i = 0; i < 4; i++) {
+            for (int j = i + 1; j < 4; j++) {
+                Student student = new Student("Std_ID_" + i + j);
+                courses.get(i).addStudent(student);
+                courses.get(j).addStudent(student);
+            }
+        }
+        // one day with four slots holds only two of them (slots 1 and 3, or 2 and 4)
+        List<String> errors = new ScheduleGenerator(courses, manyRooms(), period(1, 4)).checkFeasibility();
+        assertEquals(1, errors.size());
+        // two days are enough
+        assertTrue(new ScheduleGenerator(courses, manyRooms(), period(2, 4)).checkFeasibility().isEmpty());
+    }
 }

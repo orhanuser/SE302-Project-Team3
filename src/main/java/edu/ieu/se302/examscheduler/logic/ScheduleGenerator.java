@@ -95,9 +95,51 @@ public class ScheduleGenerator {
             errors.add("The exam period is too short: " + busiest.getId() + " has "
                     + busiest.getCourses().size() + " exams, but the exam days allow at most "
                     + examsPossible + " exams per student.");
+        } else {
+            // Courses that all share students with each other can never be at the same time or
+            // in consecutive slots, so a day with n slots holds at most (n + 1) / 2 of them.
+            List<Course> group = sharingGroup();
+            int groupPossible = 0;
+            for (int count : slotsPerDay.values()) {
+                groupPossible += (count + 1) / 2;
+            }
+            if (group.size() > groupPossible) {
+                errors.add("The exam period is too short: " + group.size()
+                        + " courses all share students with each other, but the exam days allow at most "
+                        + groupPossible + " of them. Add more exam days.");
+            }
         }
 
         return errors;
+    }
+
+    // A large group of courses in which every two courses share a student (found greedily)
+    private List<Course> sharingGroup() {
+        List<Course> sorted = new ArrayList<>(courses);
+        sorted.sort((a, b) -> Integer.compare(countConflicts(b), countConflicts(a)));
+        List<Course> group = new ArrayList<>();
+        for (Course course : sorted) {
+            boolean sharesWithAll = true;
+            for (Course other : group) {
+                if (!shareStudent(course, other)) {
+                    sharesWithAll = false;
+                    break;
+                }
+            }
+            if (sharesWithAll) {
+                group.add(course);
+            }
+        }
+        return group;
+    }
+
+    private boolean shareStudent(Course a, Course b) {
+        for (Student student : a.getStudents()) {
+            if (student.getCourses().contains(b)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     /** Step 2: fixed exams first, then most conflicts, then most students, then course code. */
