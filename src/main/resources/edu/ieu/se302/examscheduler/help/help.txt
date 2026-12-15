@@ -1,0 +1,155 @@
+# Getting started
+Exam Scheduler is a Windows desktop application that creates exam schedules for the Student Affairs Office. It keeps the courses, students, classrooms, the exam period and the schedule in one place, checks every input file before it is used, and makes sure that every schedule follows the scheduling rules.
+
+The usual order of the work is:
+1. Data: import the input files (courses, students, attendance lists, exam durations, classrooms and, if you have one, the invigilator list).
+2. Exam Period: enter the exam days and the time slots of a day.
+3. Settings: check the values that the rules use, for example the changeover time. This step is optional.
+4. Schedule: generate the schedule, check it, and move exams by hand if needed.
+5. Export the schedule as a CSV file or print it.
+
+If new courses should get a default exam duration other than 120 minutes, save the exam period and the settings before you import the courses (see "Settings").
+
+Use the menu on the left to open a screen. The text at the bottom of the menu shows the time of the last save since the program was opened.
+
+# Importing the input files
+Open the Data screen. Every input file has its own row with the name of the chosen file, its state and an Import... button.
+
+1. Click Import... and choose the file. The file must be a UTF-8 text file, usually a .txt or .csv file.
+2. The program reads and checks the file. Nothing is saved yet.
+3. If the file has problems, the state shows the number of errors and the error table lists every problem with its file, row and reason. Fix the file and import it again.
+4. If the file has no problems, the state shows how many records will be added, changed and removed. Click Continue and confirm to save the data.
+
+Save each file with Continue before you import the next one. If you import another file first, the checked file is not saved and its state shows "Checked, not saved".
+
+Import the files in this order, because a file can only use courses and students that were imported before:
+1. Courses
+2. Students
+3. Attendance lists
+4. Exam durations
+Classrooms and invigilators can be imported at any time.
+
+Importing a file again replaces the data of that file: records that are in the new file are added or updated, and records that are not in it any more are removed. For example, a course that is not in a new attendance file has no students any more. A course that is already saved keeps its exam duration when the list of courses is imported again. The exam durations file is different: it only changes the durations of the courses in it, and the other courses keep their durations.
+
+# Input file formats
+In every file the first line that is not empty is a title and is skipped. Do not remove the title line, otherwise the first record is skipped. Empty lines and spaces at the start and end of a line are ignored.
+
+Courses: one course code per line.
+    CourseCode_01
+    CourseCode_02
+
+Students: one student ID per line.
+    Std_ID_001
+    Std_ID_002
+
+Attendance lists: for each course, the course code on one line and the list of its students in square brackets on the next line. The quotes around the IDs are optional, and [] is an empty list.
+    CourseCode_01
+    ['Std_ID_001', 'Std_ID_002', 'Std_ID_003']
+
+Exam durations: the course code and the exam duration in minutes, separated by a semicolon. A course that is not in this file keeps its current duration.
+    CourseCode_01;90
+    CourseCode_02;120
+
+Classrooms: the classroom name and its capacity, separated by a semicolon.
+    Classroom_01;40
+    Classroom_02;120
+
+Invigilators (optional): one name per line.
+    Ayse Yilmaz
+    Mehmet Demir
+
+A course code or student ID cannot contain the characters ; , [ ] ' or ". An invigilator name cannot contain ; [ or ]. A capacity or duration must be a whole number greater than 0.
+
+# Import errors
+If a file has problems, nothing from that file is saved. The error table shows every problem at once, so you can fix all of them before you import the file again. The Row column is the line number in the file, as a text editor such as Notepad shows it. A problem with the whole file, for example "The file does not exist", has "-" as its row.
+
+Common problems and how to fix them:
+- "Unknown course '...'" or "Unknown student ID(s): ...": the course or student is not saved yet. Import the courses and the students first, or correct the code in the file.
+- "... is listed twice (first on line ...)" or "... has two blocks (first on line ...)": the same course, student, classroom or invigilator is in the file twice. Remove one of the two lines.
+- "... is not a whole number" or "... must be greater than 0, but it is ...": write the capacity or duration as a whole number, for example 40.
+- "A classroom line must be 'name;capacity'" or "A duration line must be 'course code;minutes'": every line of these files needs exactly one semicolon.
+- "The list of students must end with ']'": write the whole list on one line, for example ['Std_ID_001', 'Std_ID_002'].
+- "The course '...' has no list of students": put the list of students on the line after the course code.
+- "The file has no records (only a title or empty lines)": the file has only its title. Check that you chose the right file.
+- "The file is not a UTF-8 text file": save the file again as UTF-8 text, for example in Notepad with Save as and Encoding: UTF-8.
+
+# Exam period
+On the Exam Period screen you enter the start and end date of the exam period. You can exclude weekends and add days without exams, for example holidays.
+
+You also define the time slots of an exam day, for example 09:00-11:00, 11:30-13:30, 14:00-16:00 and 16:30-18:30. The same slots are used on every exam day. The screen shows how many time slots the period has in total.
+
+Click Save to save the exam period. If a schedule already exists, it becomes outdated (see "When the data changes").
+
+# Generating the schedule
+Open the Schedule screen and click Generate.
+
+First the program checks if a schedule is possible. If it is not, it shows the reasons, for example:
+- the exam period has no time slots,
+- a course has more students than the suitable classrooms have seats,
+- an exam is longer than every time slot,
+- the exam period is too short for the student with the most exams.
+Change the exam period, the settings or the data, and try again.
+
+If a schedule is possible, it is created in the background and the screen shows the progress. Click Cancel to stop; then the saved data and the old schedule do not change.
+
+If some exams could not be placed, they are listed with the reason, for example "could not be scheduled: there is no valid time slot".
+
+The schedule is shown as a calendar: the columns are the exam days and the rows are the time slots. Each exam shows its course code and its classrooms. A big exam can be split into several classrooms. Click an exam to see its classrooms and the students seated in each classroom. Use the filter box to show only some courses or classrooms.
+
+If an invigilator list was imported, invigilators are assigned to the classrooms. Without a list the schedule is still created. Warnings, for example not enough invigilators, are shown in the status bar.
+
+# Moving an exam by hand
+You can move an exam to another time slot on the Schedule screen. The program checks the move against all rules. If a rule would be broken, the move is rejected and the broken rules and the affected students are shown. The exam then stays in its old slot.
+
+# When the data changes
+If you import a changed file or change the exam period after a schedule was created, the schedule is marked as outdated. The Schedule screen then shows the warning "Schedule is outdated - data changed".
+
+The program can update an outdated schedule. It finds only the exams that do not fit the new data any more, for example:
+- an exam with new or removed students,
+- an exam in a classroom that became smaller or unavailable,
+- an exam that now clashes with another exam,
+- an exam that became longer than its time slot,
+- a new course that has no exam yet.
+Only these exams are placed again, and each of them stays in its old time slot if possible. All other exams keep their time slots and classrooms. When no rule is broken, the schedule is valid again.
+
+If an exam cannot be placed, the schedule is not changed and stays outdated. Then generate a new schedule.
+
+# Settings
+The settings belong to the exam period, so save the exam period first (Exam Period screen) and then the settings.
+
+On the Settings screen you can change the values that the rules use. Every value must be a whole number greater than 0.
+
+Scheduling:
+- Changeover time between two exams in a classroom (default 30 minutes).
+- Default exam duration (default 120 minutes): the duration that a new course gets when the list of courses is imported. It does not change the courses that are already saved. Use the exam durations file to set the duration of each course.
+
+Invigilators:
+- Students per invigilator (default 40).
+- Maximum duties per day of an invigilator (default 3).
+- Break between two duties of an invigilator (default 30 minutes).
+
+Click Save to save the values. Reset puts the default values in the fields; click Save to keep them. The screen also lists the fixed rules, which cannot be changed (see "Scheduling rules").
+
+# Scheduling rules
+These rules are always kept. A new or updated schedule is only accepted if it breaks none of them.
+- Each exam is in exactly one time slot, and the slot is at least as long as the exam.
+- A student never has two exams at the same time.
+- A student has at most two exams on one day.
+- A student has no exams in consecutive time slots of the same day.
+- Every student of an exam has a seat. If no classroom is big enough, the exam is split into several classrooms.
+- A classroom has one exam at a time, with at least the changeover time between two exams.
+- An unavailable classroom is not used, and an exam that needs a feature (for example computers) only gets classrooms with that feature.
+
+The program also tries to spread each student's exams over more days, to place difficult exams of a student further apart, and to keep computer labs free for the exams that need them.
+
+# Exporting and printing
+On the Schedule screen, click Export CSV to save the schedule as a CSV file, or click Print to print it.
+
+The CSV file has one line for each classroom of each exam, sorted by date and time slot, with these columns: Date, Slot, Start, End, Course, Classroom, Students (the number of students in that classroom) and Invigilators. The values are separated by commas.
+
+# Saving and backups
+Your work is saved when you confirm an import on the Data screen or click Save on the Exam Period and Settings screens. A generated or updated schedule is saved by the program. The next time you open the program, everything is loaded again.
+
+Every save is complete or not done at all. If the program is closed during a save, the data that was saved before is not damaged.
+
+All data is kept in the database file exam_scheduler.db. To make a backup, close the program and copy this file to a safe place. Ask your system administrator where the file is kept in your installation.
