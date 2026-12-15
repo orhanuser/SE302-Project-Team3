@@ -67,6 +67,9 @@ public class MainController {
                 if (controller instanceof ScheduleController scheduleController) {
                     scheduleController.setMainController(this);
                 }
+                if (controller instanceof SettingsController settingsController) {
+                    settingsController.setMainController(this);
+                }
             } catch (IOException e) {
                 System.out.println("Could not open the screen: " + name);
                 return;

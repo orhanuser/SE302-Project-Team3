@@ -63,3 +63,12 @@
     </HBox>
 
     <Label text="Fixed rules (cannot be changed)" styleClass="section-title"/>
+    <VBox styleClass="file-table" spacing="6">
+        <padding><Insets top="10" right="12" bottom="10" left="12"/></padding>
+        <Label text="A student cannot have two exams at the same time."/>
+        <Label text="A student cannot have more than two exams in one day."/>
+        <Label text="A student cannot have two exams in consecutive time slots on the same day."/>
+        <Label text="Every student must have a seat, and a classroom holds one exam at a time."/>
+        <Label text="An exam must fit in its time slot and in classrooms that have the needed features."/>
+    </VBox>
+</VBox>
