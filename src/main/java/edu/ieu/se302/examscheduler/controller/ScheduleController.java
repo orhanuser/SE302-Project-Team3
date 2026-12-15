@@ -1,0 +1,561 @@
+package edu.ieu.se302.examscheduler.controller;
+
+import java.io.File;
+import java.time.LocalDate;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
+import java.util.Map;
+import java.util.TreeSet;
+
+import edu.ieu.se302.examscheduler.logic.InvigilatorAssigner;
+import edu.ieu.se302.examscheduler.logic.ScheduleExporter;
+import edu.ieu.se302.examscheduler.logic.ScheduleGenerator;
+import edu.ieu.se302.examscheduler.logic.ScheduleValidator;
+import edu.ieu.se302.examscheduler.model.Classroom;
+import edu.ieu.se302.examscheduler.model.ClassroomAllocation;
+import edu.ieu.se302.examscheduler.model.Course;
+import edu.ieu.se302.examscheduler.model.ExamPeriod;
+import edu.ieu.se302.examscheduler.model.ExamSchedule;
+import edu.ieu.se302.examscheduler.model.FileType;
+import edu.ieu.se302.examscheduler.model.Invigilator;
+import edu.ieu.se302.examscheduler.model.ScheduleStatus;
+import edu.ieu.se302.examscheduler.model.ScheduledExam;
+import edu.ieu.se302.examscheduler.model.Student;
+import edu.ieu.se302.examscheduler.model.TimeSlot;
+import edu.ieu.se302.examscheduler.storage.DataRepository;
+import javafx.concurrent.Task;
+import javafx.fxml.FXML;
+import javafx.scene.control.Alert;
+import javafx.scene.control.Button;
+import javafx.scene.control.Label;
+import javafx.scene.control.ListView;
+import javafx.scene.control.ProgressIndicator;
+import javafx.scene.control.TextArea;
+import javafx.scene.input.ClipboardContent;
+import javafx.scene.input.Dragboard;
+import javafx.scene.input.TransferMode;
+import javafx.scene.layout.GridPane;
+import javafx.scene.layout.VBox;
+import javafx.stage.FileChooser;
+
+public class ScheduleController {
+
+    private static final DateTimeFormatter DAY_FORMAT = DateTimeFormatter.ofPattern("EEE dd.MM.yyyy", Locale.ENGLISH);
+    private static final DateTimeFormatter DATE_FORMAT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm");
+
+    @FXML private VBox root;
+    @FXML private Button generateButton;
+    @FXML private Button cancelButton;
+    @FXML private ProgressIndicator progress;
+    @FXML private Button exportButton;
+    @FXML private Button printButton;
+    @FXML private Label statusLabel;
+    @FXML private Label outdatedLabel;
+    @FXML private GridPane calendarGrid;
+    @FXML private Label messageLabel;
+    @FXML private Label problemsTitle;
+    @FXML private ListView<String> problemsList;
+
+    private DataRepository repository;
+    private MainController mainController;
+    private ExamPeriod period;
+    private ExamSchedule schedule;
+    private ScheduleValidator validator;
+    private List<String> violations = new ArrayList<>();
+    private Task<ExamSchedule> task;
+    private ScheduledExam draggedExam;
+
+    @FXML
+    public void initialize() {
+        repository = new DataRepository();
+        problemsTitle.managedProperty().bind(problemsTitle.visibleProperty());
+        problemsList.managedProperty().bind(problemsList.visibleProperty());
+        progress.managedProperty().bind(progress.visibleProperty());
+        cancelButton.managedProperty().bind(cancelButton.visibleProperty());
+        setRunning(false);
+        showProblems(null, List.of());
+
+        root.sceneProperty().addListener((obs, oldScene, newScene) -> {
+            if (newScene != null) {
+                refresh();
+            }
+        });
+    }
+
+    public void setMainController(MainController mainController) {
+        this.mainController = mainController;
+    }
+
+    public void refresh() {
+        if (isRunning()) {
+            return;
+        }
+        try {
+            period = repository.loadExamPeriod();
+            schedule = repository.loadExamSchedule();
+        } catch (RuntimeException e) {
+            period = null;
+            schedule = null;
+            messageLabel.setText("The saved data could not be loaded: " + e.getMessage());
+            messageLabel.getStyleClass().setAll("label", "error-text");
+        }
+        validator = null;
+        violations = new ArrayList<>();
+        if (schedule != null && period != null) {
+            validator = new ScheduleValidator(period);
+            violations = validator.validate(schedule);
+        }
+        showCalendar();
+        updateStatusBar(schedule);
+    }
+
+    @FXML
+    public void onGenerate() {
+        if (isRunning()) {
+            return;
+        }
+        List<Course> courses;
+        List<Classroom> classrooms;
+        try {
+            period = repository.loadExamPeriod();
+            courses = castList(repository.loadCurrentData(FileType.COURSES), Course.class);
+            classrooms = castList(repository.loadCurrentData(FileType.CLASSROOMS), Classroom.class);
+        } catch (RuntimeException e) {
+            showMessage("The data could not be loaded: " + e.getMessage(), true);
+            return;
+        }
+
+        String missing = missingData(period, courses.size(), classrooms.size());
+        if (missing != null) {
+            showMessage(missing, true);
+            showProblems(null, List.of());
+            return;
+        }
+
+        ScheduleGenerator generator = new ScheduleGenerator(courses, classrooms, period);
+        List<String> feasibility = generator.checkFeasibility();
+        if (!feasibility.isEmpty()) {
+            showMessage("A schedule is not possible. Change the exam period or the settings and try again.", true);
+            showProblems("Why the schedule is not possible", feasibility);
+            return;
+        }
+
+        ExamPeriod usedPeriod = period;
+        task = new Task<>() {
+            @Override
+            protected ExamSchedule call() {
+                return generator.generate();
+            }
+        };
+        task.setOnSucceeded(e -> {
+            setRunning(false);
+            finishGenerate(task.getValue(), generator.getProblems(), usedPeriod);
+        });
+        task.setOnCancelled(e -> {
+            setRunning(false);
+            showMessage("Cancelled. The old schedule was not changed.", false);
+        });
+        task.setOnFailed(e -> {
+            setRunning(false);
+            showMessage("The schedule could not be created: " + task.getException().getMessage(), true);
+        });
+
+        setRunning(true);
+        showMessage("Creating the schedule...", false);
+        showProblems(null, List.of());
+        Thread thread = new Thread(task, "schedule-generator");
+        thread.setDaemon(true);
+        thread.start();
+    }
+
+    private void finishGenerate(ExamSchedule newSchedule, List<String> problems, ExamPeriod usedPeriod) {
+        ScheduleValidator newValidator = new ScheduleValidator(usedPeriod);
+        List<String> newViolations = newValidator.validate(newSchedule);
+        List<String> warnings = assignInvigilators(newSchedule);
+        try {
+            repository.saveSchedule(newSchedule);
+        } catch (RuntimeException e) {
+            showMessage("The schedule could not be saved: " + e.getMessage(), true);
+            return;
+        }
+
+        schedule = newSchedule;
+        period = usedPeriod;
+        validator = newValidator;
+        violations = newViolations;
+        if (mainController != null) {
+            mainController.setLastSaved(LocalTime.now());
+        }
+        showCalendar();
+        updateStatusBar(schedule);
+
+        List<String> all = new ArrayList<>(problems);
+        all.addAll(violations);
+        all.addAll(warnings);
+        if (problems.isEmpty()) {
+            showMessage("The schedule was created and saved", false);
+        } else {
+            showMessage(problems.size() + " of " + (problems.size() + schedule.getExams().size())
+                    + " courses could not be scheduled", true);
+        }
+        showProblems(all.isEmpty() ? null : "Problems and warnings", all);
+    }
+
+    @FXML
+    public void onCancel() {
+        if (isRunning()) {
+            task.cancel();
+        }
+    }
+
+    public boolean onMoveExam(ScheduledExam exam, TimeSlot slot) {
+        if (exam == null || slot == null || schedule == null || period == null || isRunning()) {
+            return false;
+        }
+        if (slot.equals(exam.getTimeSlot())) {
+            return false;
+        }
+        if (validator == null) {
+            validator = new ScheduleValidator(period);
+            validator.validate(schedule);
+        }
+
+        String code = exam.getCourse().getCode();
+        List<String> errors = validator.checkMove(exam, slot);
+        if (!errors.isEmpty()) {
+            showMessage(code + " was not moved to " + slotText(slot) + ", because it breaks a rule", true);
+            showProblems("Broken rules", errors);
+            return false;
+        }
+
+        TimeSlot oldSlot = exam.getTimeSlot();
+        exam.setTimeSlot(slot);
+        List<String> warnings = assignInvigilators(schedule);
+        try {
+            repository.saveSchedule(schedule);
+        } catch (RuntimeException e) {
+            exam.setTimeSlot(oldSlot);
+            showMessage("The move could not be saved: " + e.getMessage(), true);
+            return false;
+        }
+
+        violations = validator.validate(schedule);
+        if (mainController != null) {
+            mainController.setLastSaved(LocalTime.now());
+        }
+        showCalendar();
+        updateStatusBar(schedule);
+        showMessage(code + " was moved to " + slotText(slot), false);
+        showProblems(warnings.isEmpty() ? null : "Invigilator warnings", warnings);
+        return true;
+    }
+
+    @FXML
+    public void onExportCsv() {
+        if (schedule == null) {
+            return;
+        }
+        FileChooser chooser = new FileChooser();
+        chooser.setTitle("Export the schedule");
+        chooser.setInitialFileName("exam-schedule.csv");
+        chooser.getExtensionFilters().add(new FileChooser.ExtensionFilter("CSV files", "*.csv"));
+        File file = chooser.showSaveDialog(root.getScene().getWindow());
+        if (file == null) {
+            return;
+        }
+        try {
+            new ScheduleExporter().exportToCsv(schedule, file);
+            showMessage("The schedule was exported to " + file.getName(), false);
+        } catch (RuntimeException e) {
+            showMessage("The file could not be written: " + e.getMessage(), true);
+        }
+    }
+
+    @FXML
+    public void onPrint() {
+        if (schedule == null) {
+            return;
+        }
+        try {
+            new ScheduleExporter().print(schedule);
+            showMessage("The schedule was printed", false);
+        } catch (RuntimeException e) {
+            showMessage("The schedule could not be printed: " + e.getMessage(), true);
+        }
+    }
+
+    public void updateStatusBar(ExamSchedule s) {
+        if (s == null) {
+            statusLabel.setText("No schedule yet. Click Generate to create it.");
+            outdatedLabel.setVisible(false);
+        } else {
+            statusLabel.setText(statusText(s.getExams().size(), violations.size(), hasInvigilators(s)));
+            outdatedLabel.setVisible(s.getStatus() == ScheduleStatus.OUTDATED);
+        }
+        boolean noSchedule = s == null || isRunning();
+        exportButton.setDisable(noSchedule);
+        printButton.setDisable(noSchedule);
+    }
+
+    private void showCalendar() {
+        calendarGrid.getChildren().clear();
+        if (period == null) {
+            Label hint = new Label("Save the exam period first.");
+            hint.getStyleClass().add("hint-text");
+            calendarGrid.add(hint, 0, 0);
+            return;
+        }
+
+        List<TimeSlot> slots = period.getTimeSlots();
+        List<LocalDate> days = examDays(slots);
+        int slotCount = slotCount(slots);
+        Map<String, TimeSlot> slotMap = new HashMap<>();
+        for (TimeSlot slot : slots) {
+            slotMap.put(key(slot.getDate(), slot.getSlotNumber()), slot);
+        }
+
+        calendarGrid.add(headCell(""), 0, 0);
+        for (int d = 0; d < days.size(); d++) {
+            calendarGrid.add(headCell(days.get(d).format(DAY_FORMAT)), d + 1, 0);
+        }
+        for (int n = 1; n <= slotCount; n++) {
+            String text = "Slot " + n;
+            if (!days.isEmpty()) {
+                TimeSlot first = slotMap.get(key(days.get(0), n));
+                if (first != null) {
+                    text += "\n" + first.getStartTime().format(TIME_FORMAT) + "-" + first.getEndTime().format(TIME_FORMAT);
+                }
+            }
+            calendarGrid.add(headCell(text), 0, n);
+        }
+
+        for (int d = 0; d < days.size(); d++) {
+            for (int n = 1; n <= slotCount; n++) {
+                TimeSlot slot = slotMap.get(key(days.get(d), n));
+                if (slot != null) {
+                    calendarGrid.add(slotCell(slot), d + 1, n);
+                }
+            }
+        }
+    }
+
+    private Label headCell(String text) {
+        Label label = new Label(text);
+        label.getStyleClass().add("calendar-head");
+        label.setMaxWidth(Double.MAX_VALUE);
+        label.setMaxHeight(Double.MAX_VALUE);
+        return label;
+    }
+
+    private VBox slotCell(TimeSlot slot) {
+        VBox cell = new VBox(4);
+        cell.getStyleClass().add("calendar-cell");
+        if (schedule != null) {
+            for (ScheduledExam exam : schedule.getExams()) {
+                if (slot.equals(exam.getTimeSlot())) {
+                    cell.getChildren().add(examBox(exam));
+                }
+            }
+        }
+
+        cell.setOnDragOver(e -> {
+            if (draggedExam != null && !slot.equals(draggedExam.getTimeSlot())) {
+                e.acceptTransferModes(TransferMode.MOVE);
+            }
+            e.consume();
+        });
+        cell.setOnDragEntered(e -> {
+            if (draggedExam != null && !slot.equals(draggedExam.getTimeSlot())) {
+                cell.getStyleClass().add("drop-target");
+            }
+        });
+        cell.setOnDragExited(e -> cell.getStyleClass().remove("drop-target"));
+        cell.setOnDragDropped(e -> {
+            ScheduledExam exam = draggedExam;
+            draggedExam = null;
+            e.setDropCompleted(onMoveExam(exam, slot));
+            e.consume();
+        });
+        return cell;
+    }
+
+    private Label examBox(ScheduledExam exam) {
+        Label box = new Label(examText(exam));
+        box.getStyleClass().add("exam-box");
+        box.setMaxWidth(Double.MAX_VALUE);
+
+        box.setOnMouseClicked(e -> {
+            if (e.isStillSincePress()) {
+                showExamDetails(exam);
+            }
+        });
+        box.setOnDragDetected(e -> {
+            if (isRunning()) {
+                return;
+            }
+            draggedExam = exam;
+            Dragboard board = box.startDragAndDrop(TransferMode.MOVE);
+            ClipboardContent content = new ClipboardContent();
+            content.putString(exam.getCourse().getCode());
+            board.setContent(content);
+            e.consume();
+        });
+        box.setOnDragDone(e -> draggedExam = null);
+        return box;
+    }
+
+    private void showExamDetails(ScheduledExam exam) {
+        TextArea text = new TextArea(detailsText(exam));
+        text.setEditable(false);
+        text.setWrapText(true);
+        text.setPrefSize(460, 300);
+
+        Alert alert = new Alert(Alert.AlertType.INFORMATION);
+        alert.setTitle("Exam details");
+        alert.setHeaderText(exam.getCourse().getCode() + " · " + slotText(exam.getTimeSlot()));
+        alert.getDialogPane().setContent(text);
+        alert.showAndWait();
+    }
+
+    private List<String> assignInvigilators(ExamSchedule s) {
+        try {
+            return new InvigilatorAssigner(repository).assign(s);
+        } catch (RuntimeException e) {
+            return List.of("Invigilators could not be assigned: " + e.getMessage());
+        }
+    }
+
+    private void setRunning(boolean running) {
+        generateButton.setDisable(running);
+        cancelButton.setVisible(running);
+        progress.setVisible(running);
+        boolean noSchedule = running || schedule == null;
+        exportButton.setDisable(noSchedule);
+        printButton.setDisable(noSchedule);
+    }
+
+    private boolean isRunning() {
+        return task != null && task.isRunning();
+    }
+
+    private void showMessage(String text, boolean error) {
+        messageLabel.setText(text);
+        messageLabel.getStyleClass().setAll("label", error ? "error-text" : "ok-text");
+    }
+
+    private void showProblems(String title, List<String> problems) {
+        boolean show = title != null && !problems.isEmpty();
+        problemsTitle.setText(show ? title + " (" + problems.size() + ")" : "");
+        problemsTitle.setVisible(show);
+        problemsList.getItems().setAll(problems);
+        problemsList.setVisible(show);
+    }
+
+    private static String key(LocalDate day, int slotNumber) {
+        return day + "#" + slotNumber;
+    }
+
+    static <T> List<T> castList(List<Object> list, Class<T> type) {
+        List<T> result = new ArrayList<>();
+        for (Object o : list) {
+            result.add(type.cast(o));
+        }
+        return result;
+    }
+
+    static String missingData(ExamPeriod period, int courses, int classrooms) {
+        if (period == null) {
+            return "Save the exam period first";
+        }
+        if (courses == 0) {
+            return "Import the courses first";
+        }
+        if (classrooms == 0) {
+            return "Import the classrooms first";
+        }
+        return null;
+    }
+
+    static List<LocalDate> examDays(List<TimeSlot> slots) {
+        TreeSet<LocalDate> days = new TreeSet<>();
+        for (TimeSlot slot : slots) {
+            days.add(slot.getDate());
+        }
+        return new ArrayList<>(days);
+    }
+
+    static int slotCount(List<TimeSlot> slots) {
+        int max = 0;
+        for (TimeSlot slot : slots) {
+            max = Math.max(max, slot.getSlotNumber());
+        }
+        return max;
+    }
+
+    static String slotText(TimeSlot slot) {
+        return slot.getDate().format(DATE_FORMAT) + " slot " + slot.getSlotNumber() + " ("
+                + slot.getStartTime().format(TIME_FORMAT) + "-" + slot.getEndTime().format(TIME_FORMAT) + ")";
+    }
+
+    static String examText(ScheduledExam exam) {
+        List<ClassroomAllocation> rooms = exam.getAllocations();
+        if (rooms.isEmpty()) {
+            return exam.getCourse().getCode();
+        }
+        if (rooms.size() == 1) {
+            return exam.getCourse().getCode() + "\n" + rooms.get(0).getClassroom().getName();
+        }
+        return exam.getCourse().getCode() + "\n" + rooms.size() + " classrooms";
+    }
+
+    static boolean hasInvigilators(ExamSchedule s) {
+        for (ScheduledExam exam : s.getExams()) {
+            for (ClassroomAllocation allocation : exam.getAllocations()) {
+                if (!allocation.getInvigilators().isEmpty()) {
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    static String statusText(int exams, int violations, boolean invigilators) {
+        String text = exams + (exams == 1 ? " exam" : " exams") + " · ";
+        if (violations == 0) {
+            text += "no rule violations";
+        } else {
+            text += violations + (violations == 1 ? " rule violation" : " rule violations");
+        }
+        text += " · " + (invigilators ? "invigilators assigned" : "no invigilators assigned");
+        return text;
+    }
+
+    static String detailsText(ScheduledExam exam) {
+        StringBuilder text = new StringBuilder();
+        text.append(exam.getCourse().getCode()).append(", ")
+                .append(exam.getStartTime().format(TIME_FORMAT)).append("-")
+                .append(exam.getEndTime().format(TIME_FORMAT)).append(", ")
+                .append(exam.getStudents().size()).append(" students\n");
+        for (ClassroomAllocation allocation : exam.getAllocations()) {
+            text.append("\n").append(allocation.getClassroom().getName()).append(": ")
+                    .append(allocation.getStudentCount()).append(" of ")
+                    .append(allocation.getClassroom().getCapacity()).append(" seats\n");
+            List<String> names = new ArrayList<>();
+            for (Invigilator invigilator : allocation.getInvigilators()) {
+                names.add(invigilator.getName());
+            }
+            text.append("Invigilators: ").append(names.isEmpty() ? "-" : String.join(", ", names)).append("\n");
+            List<String> ids = new ArrayList<>();
+            for (Student student : allocation.getStudents()) {
+                ids.add(student.getId());
+            }
+            text.append("Students: ").append(String.join(", ", ids)).append("\n");
+        }
+        return text.toString();
+    }
+}
