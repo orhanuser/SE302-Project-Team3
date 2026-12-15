@@ -258,4 +258,64 @@ class ScheduleGeneratorTest {
         assertEquals(6, s.getExams().size());
         assertTrue(new ScheduleValidator(p).validate(s).isEmpty());
     }
+
+    // ---- moving a blocking exam (step 5) and cancelling ----
+
+    private List<Classroom> manyRooms() {
+        List<Classroom> list = new ArrayList<>();
+        for (int i = 1; i <= 6; i++) {
+            list.add(room("Classroom_0" + i, 100));
+        }
+        return list;
+    }
+
+    @Test
+    void blockingExamIsMovedSoThatEveryCourseFits() {
+        // two days with two slots: each student can have only one exam per day
+        Student[] s = new Student[6];
+        for (int i = 0; i < 6; i++) {
+            s[i] = new Student("Std_ID_00" + i);
+        }
+        int[][] enrolled = {{2, 3}, {0, 5}, {2}, {1, 5}, {0}, {1, 3}};
+        List<Course> courses = new ArrayList<>();
+        for (int c = 0; c < 6; c++) {
+            Course course = new Course("CourseCode_0" + c, 90);
+            for (int i : enrolled[c]) {
+                course.addStudent(s[i]);
+            }
+            courses.add(course);
+        }
+        ExamPeriod p = period(2, 2);
+        ScheduleGenerator generator = new ScheduleGenerator(courses, manyRooms(), p);
+        ExamSchedule schedule = generator.generate();
+        assertTrue(generator.getProblems().isEmpty());
+        assertEquals(6, schedule.getExams().size());
+        assertTrue(new ScheduleValidator(p).validate(schedule).isEmpty());
+    }
+
+    @Test
+    void fixedExamIsNeverMoved() {
+        // the fixed exam is in the middle slot, so the other exam of the student has no valid slot
+        ExamPeriod p = period(1, 3);
+        List<Course> courses = sharing(new Student("Std_ID_001"), 2, 1);
+        courses.get(0).setFixedTimeSlot(p.getTimeSlots().get(1));
+        ScheduleGenerator generator = new ScheduleGenerator(courses, manyRooms(), p);
+        ExamSchedule schedule = generator.generate();
+        assertEquals(1, schedule.getExams().size());
+        assertEquals(p.getTimeSlots().get(1), schedule.getExams().get(0).getTimeSlot());
+        assertEquals(1, generator.getProblems().size());
+    }
+
+    @Test
+    void cancelledGenerateStopsEarly() {
+        List<Course> courses = List.of(course("CourseCode_01", 5), course("CourseCode_02", 5));
+        ScheduleGenerator generator = new ScheduleGenerator(courses, manyRooms(), period(2, 3));
+        Thread.currentThread().interrupt(); // what Cancel does to the background task
+        try {
+            assertEquals(0, generator.generate().getExams().size());
+            assertEquals(List.of("Generate was cancelled."), generator.getProblems());
+        } finally {
+            Thread.interrupted(); // clear the flag for the other tests
+        }
+    }
 }

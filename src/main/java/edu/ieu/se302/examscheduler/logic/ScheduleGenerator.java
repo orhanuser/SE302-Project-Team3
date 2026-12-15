@@ -155,6 +155,11 @@ public class ScheduleGenerator {
         placed.clear();
 
         for (Course course : orderCourses()) {
+            // the user can cancel Generate; the screen then keeps the old schedule (FR 53)
+            if (Thread.currentThread().isInterrupted()) {
+                problems.add("Generate was cancelled.");
+                break;
+            }
             TimeSlot best;
             if (course.getFixedTimeSlot() != null) {
                 // FR 9: a fixed exam stays in its slot, but only if the slot keeps the hard rules
@@ -216,7 +221,8 @@ public class ScheduleGenerator {
                     }
                 }
             }
-            if (blockers.size() != 1) {
+            // a fixed exam is never moved (FR 9)
+            if (blockers.size() != 1 || blockers.get(0).getCourse().getFixedTimeSlot() != null) {
                 continue;
             }
             ScheduledExam blocker = blockers.get(0);
