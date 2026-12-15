@@ -23,7 +23,8 @@ import java.util.TreeMap;
 /**
  * Creates the exam schedule (FR 7, 8, 28-39, 50-52).
  * Step 1 checks if a schedule is possible, step 2 orders the courses,
- * step 3 places each exam in a time slot, step 4 chooses its classrooms.
+ * step 3 places each exam in a time slot, step 4 chooses its classrooms
+ * and step 5 moves a blocking exam when a course has no valid slot.
  */
 public class ScheduleGenerator {
 
@@ -33,6 +34,7 @@ public class ScheduleGenerator {
     private final List<String> problems = new ArrayList<>(); // courses that could not be scheduled
     private final Map<Student, List<ScheduledExam>> examsOf = new HashMap<>(); // placed exams of each student
     private final Map<Classroom, List<ScheduledExam>> examsIn = new HashMap<>(); // placed exams in each classroom
+    private final List<ScheduledExam> placed = new ArrayList<>();
 
     public ScheduleGenerator(List<Course> courses, List<Classroom> classrooms, ExamPeriod period) {
         this.courses = courses;
@@ -143,60 +145,118 @@ public class ScheduleGenerator {
 
     /**
      * Step 3: places the courses in the order of step 2, each in the valid slot with the lowest cost.
-     * Courses without a valid slot are left out and listed in getProblems().
+     * If a course has no valid slot, one exam that blocks it is moved to another slot (step 5).
+     * Courses that still cannot be placed are left out and listed in getProblems().
      */
     public ExamSchedule generate() {
         problems.clear();
         examsOf.clear();
         examsIn.clear();
-        ExamSchedule schedule = new ExamSchedule();
-        List<TimeSlot> slots = period.getTimeSlots();
+        placed.clear();
 
         for (Course course : orderCourses()) {
-            TimeSlot best = null;
+            TimeSlot best;
             if (course.getFixedTimeSlot() != null) {
                 // FR 9: a fixed exam stays in its slot, but only if the slot keeps the hard rules
-                if (isValidSlot(course, course.getFixedTimeSlot())) {
-                    best = course.getFixedTimeSlot();
-                } else {
+                best = course.getFixedTimeSlot();
+                if (!isValidSlot(course, best) || chooseClassrooms(course, best) == null) {
                     problems.add(course.getCode() + " could not be scheduled: its fixed time slot "
-                            + course.getFixedTimeSlot() + " breaks a rule.");
+                            + best + " breaks a rule.");
                     continue;
                 }
             } else {
-                int bestCost = Integer.MAX_VALUE;
-                for (TimeSlot slot : slots) {
-                    // a slot is only valid if the classrooms for the exam can also be found (step 4)
-                    if (!isValidSlot(course, slot) || chooseClassrooms(course, slot) == null) {
-                        continue;
-                    }
-                    int cost = cost(course, slot);
-                    if (cost < bestCost) {
-                        best = slot;
-                        bestCost = cost;
+                best = bestSlot(course);
+            }
+            if (best != null) {
+                place(course, best);
+            } else if (!placeByMoving(course)) {
+                problems.add(course.getCode() + " could not be scheduled: there is no valid time slot.");
+            }
+        }
+
+        ExamSchedule schedule = new ExamSchedule();
+        for (ScheduledExam exam : placed) {
+            schedule.addExam(exam);
+        }
+        return schedule;
+    }
+
+    // The valid slot with the lowest cost; a slot is only valid if classrooms can also be found (step 4)
+    private TimeSlot bestSlot(Course course) {
+        TimeSlot best = null;
+        int bestCost = Integer.MAX_VALUE;
+        for (TimeSlot slot : period.getTimeSlots()) {
+            if (!isValidSlot(course, slot) || chooseClassrooms(course, slot) == null) {
+                continue;
+            }
+            int cost = cost(course, slot);
+            if (cost < bestCost) {
+                best = slot;
+                bestCost = cost;
+            }
+        }
+        return best;
+    }
+
+    /*
+     * Step 5: for each slot, if exactly one exam of the course's students on that day blocks it,
+     * that exam is moved to its own best slot and the course takes the freed slot.
+     * If this does not work, everything is put back as it was.
+     */
+    private boolean placeByMoving(Course course) {
+        for (TimeSlot slot : period.getTimeSlots()) {
+            if (slot.getLength() < course.getExamDuration()) {
+                continue;
+            }
+            List<ScheduledExam> blockers = new ArrayList<>();
+            for (Student student : course.getStudents()) {
+                for (ScheduledExam other : examsOf.getOrDefault(student, List.of())) {
+                    if (other.getTimeSlot().getDate().equals(slot.getDate()) && !blockers.contains(other)) {
+                        blockers.add(other);
                     }
                 }
             }
-            if (best == null) {
-                problems.add(course.getCode() + " could not be scheduled: there is no valid time slot.");
+            if (blockers.size() != 1) {
                 continue;
             }
-            ScheduledExam exam = new ScheduledExam(course, best);
-            List<Classroom> rooms = chooseClassrooms(course, best);
-            if (rooms == null) {
-                problems.add(course.getCode() + " could not be scheduled: there are not enough free classrooms at " + best + ".");
-                continue;
+            ScheduledExam blocker = blockers.get(0);
+            unplace(blocker);
+            if (isValidSlot(course, slot) && chooseClassrooms(course, slot) != null) {
+                ScheduledExam exam = place(course, slot);
+                TimeSlot newSlot = bestSlot(blocker.getCourse());
+                if (newSlot != null) {
+                    place(blocker.getCourse(), newSlot);
+                    return true;
+                }
+                unplace(exam);
             }
-            seatStudents(exam, rooms);
-            schedule.addExam(exam);
-            for (Student student : course.getStudents()) {
-                examsOf.computeIfAbsent(student, k -> new ArrayList<>()).add(exam);
-            }
-            for (Classroom room : rooms) {
-                examsIn.computeIfAbsent(room, k -> new ArrayList<>()).add(exam);
-            }
+            place(blocker.getCourse(), blocker.getTimeSlot()); // put the blocker back
         }
-        return schedule;
+        return false;
+    }
+
+    private ScheduledExam place(Course course, TimeSlot slot) {
+        ScheduledExam exam = new ScheduledExam(course, slot);
+        List<Classroom> rooms = chooseClassrooms(course, slot);
+        seatStudents(exam, rooms);
+        placed.add(exam);
+        for (Student student : course.getStudents()) {
+            examsOf.computeIfAbsent(student, k -> new ArrayList<>()).add(exam);
+        }
+        for (Classroom room : rooms) {
+            examsIn.computeIfAbsent(room, k -> new ArrayList<>()).add(exam);
+        }
+        return exam;
+    }
+
+    private void unplace(ScheduledExam exam) {
+        placed.remove(exam);
+        for (Student student : exam.getStudents()) {
+            examsOf.getOrDefault(student, new ArrayList<>()).remove(exam);
+        }
+        for (ClassroomAllocation allocation : exam.getAllocations()) {
+            examsIn.getOrDefault(allocation.getClassroom(), new ArrayList<>()).remove(exam);
+        }
     }
 
     public List<String> getProblems() {
