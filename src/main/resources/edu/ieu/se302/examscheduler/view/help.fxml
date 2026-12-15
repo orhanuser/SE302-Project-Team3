@@ -1,0 +1,32 @@
+<?xml version="1.0" encoding="UTF-8"?>
+
+<?import javafx.geometry.Insets?>
+<?import javafx.scene.control.Label?>
+<?import javafx.scene.control.ListView?>
+<?import javafx.scene.control.ScrollPane?>
+<?import javafx.scene.layout.BorderPane?>
+<?import javafx.scene.layout.VBox?>
+
+<!-- Help screen (T26): topics on the left, the text of the chosen topic on the right. -->
+<BorderPane xmlns="http://javafx.com/javafx/21" xmlns:fx="http://javafx.com/fxml/1"
+            fx:controller="edu.ieu.se302.examscheduler.controller.HelpController"
+            stylesheets="@main.css">
+
+    <left>
+        <VBox styleClass="menu" spacing="8">
+            <padding><Insets top="16" right="8" bottom="12" left="8"/></padding>
+            <Label text="Help" styleClass="section-title"/>
+            <ListView fx:id="topicList" VBox.vgrow="ALWAYS" prefWidth="200"/>
+        </VBox>
+    </left>
+
+    <center>
+        <ScrollPane fx:id="textPane" fitToWidth="true" styleClass="content">
+            <VBox spacing="12" styleClass="content">
+                <padding><Insets top="20" right="24" bottom="20" left="24"/></padding>
+                <Label fx:id="topicTitle" styleClass="screen-title" wrapText="true"/>
+                <Label fx:id="topicText" wrapText="true" style="-fx-line-spacing: 3px;"/>
+            </VBox>
+        </ScrollPane>
+    </center>
+</BorderPane>
