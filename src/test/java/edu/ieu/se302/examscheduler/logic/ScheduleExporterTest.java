@@ -1,6 +1,5 @@
 package edu.ieu.se302.examscheduler.logic;
 
-import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -57,8 +56,8 @@ class ScheduleExporterTest {
     }
 
     @Test
-    void printWorksForANormalSchedule() {
-        assertDoesNotThrow(() -> exporter.print(createSchedule()));
+    void printTextHasHeaderAndOneLinePerClassroom() {
+        assertEquals(4, exporter.buildLines(createSchedule()).size());
     }
 
     @Test
